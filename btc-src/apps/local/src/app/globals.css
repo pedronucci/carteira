@@ -338,7 +338,7 @@ main table th { white-space: nowrap; }
   .aurora-chart-controls { flex-flow: row wrap; align-items: center; gap: 4px; }
   .aurora-plot { height: 150px; }
   .aurora-equity-stats > div { padding-inline: 9px; }
-  .aurora-equity-stats dd { font-family: var(--font-sans); font-variant-numeric: tabular-nums; }
+  .aurora-equity-stats dd { font-family: var(--font-sans); font-size: clamp(11px, 3vw, 13px); font-variant-numeric: tabular-nums; }
   .aurora-context, .aurora-shortcuts { grid-template-columns: 1fr; }
 }
 @media (max-width: 360px) {

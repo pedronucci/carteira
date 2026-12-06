@@ -96,7 +96,7 @@ export function EvolutionPanel({ h, period, setPeriod, ccy, setCcy, className }:
       <dl className="aurora-equity-stats">
         <div><dt>Equivalente em BTC</dt><dd>{pv?.c.btcEquivalent != null ? `${f.btc(pv.c.btcEquivalent, 4)} BTC` : "—"}</dd></div>
         <div><dt>Rentabilidade (TWR)</dt><dd className={toneCls(toneOf(evo?.twr))}>{statPct(evo?.twr)}</dd></div>
-        <div><dt>Aportes líquidos</dt><dd>{recordedFlows}</dd></div>
+        <div><dt>Aportes líquidos</dt><dd>{recordedFlows.replace(/\u00a0/g, " ")}</dd></div>
       </dl>
       <div className="aurora-equity-foot">
         {evo && (evo.approx || (evo.incomplete && evo.availableFrom != null) || evo.count >= 2) && (
