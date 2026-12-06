@@ -7,12 +7,14 @@ import { LPPortfolioLink } from "./liquidity-link";
 import { Fragment, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronRight, Download, Plus, Search, Upload } from "lucide-react";
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { btcReturn, evolution, fmtMoney, returnSince, type EconLine, type EvoPeriod } from "@bst/domain";
 import { usePortfolio } from "@/lib/api";
 import { useFmt } from "@/lib/state";
 import { portfolio, portfolioError, portfolioReady } from "@/lib/portfolio/db";
 import { addManualFlow, importHoldingsCsv, parseHoldingsCsv, priceBookInfo, removeManualHolding, resolvePending, saveManualHolding, type ManualInput } from "@/lib/portfolio/engine";
+import { HistoryGaps } from "@/components/history-gaps";
+import { SnapshotChart } from "@/components/snapshot-chart";
+import { chartHistory } from "@/lib/portfolio/chart-history";
 import { C } from "@/components/charts";
 import { usePerps } from "@/lib/api";
 import { WalletsTab } from "./wallets";
@@ -267,25 +269,23 @@ function BtcHeld({ v }: { v: View }) {
 
 function Evolution({ v }: { v: View }) {
   const f = useFmt();
-  const { hidden } = { hidden: f.hidden };
-  const pts = v.series.map((p) => ({ ts: p.t / 1000, value: p.valueUsd * f.fx, result: p.resultUsd * f.fx }));
-  if (pts.length < 2) return <Panel className="p-6"><p className="text-[14px] text-ink-2">A evolução aparece a partir do segundo retrato.</p><p className="mt-1 text-[13px] text-muted">O app guarda um retrato do portfólio por hora enquanto está aberto. Com o gateway (Fase 4b), os retratos passam a ser feitos também com o app fechado.</p></Panel>;
-  const fmt = (x: number) => (hidden ? "•••" : fmtMoney(x, f.ccy, { compact: true }).replace(/^R\$\s?|^US\$\s?/, ""));
+  const from = v.series[0]?.t;
+  const to = Date.now();
+  const history = useMemo(() => from == null ? null : chartHistory(
+    v.series.map((p) => ({ t: p.t, value: p.valueUsd * f.fx })), from, to,
+  ), [v.series, f.fx, from, to]);
   return (
     <Panel className="overflow-hidden">
-      <PanelHead title="Evolução patrimonial" right="valor total e resultado sem aportes" />
-      <div className="px-1 pt-3 pb-2">
-        <ResponsiveContainer width="100%" height={280}>
-          <AreaChart data={pts} margin={{ top: 8, right: 18, left: 0, bottom: 0 }}>
-            <defs><linearGradient id="pv" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={C.accent} stopOpacity={0.18} /><stop offset="100%" stopColor={C.accent} stopOpacity={0} /></linearGradient></defs>
-            <CartesianGrid stroke={C.grid} strokeDasharray="3 4" vertical={false} />
-            <XAxis dataKey="ts" type="number" domain={["dataMin", "dataMax"]} scale="time" stroke={C.muted} fontSize={11} tickLine={false} axisLine={false} tickFormatter={(t) => new Date(t * 1000).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" })} minTickGap={48} />
-            <YAxis stroke={C.muted} fontSize={11} tickLine={false} axisLine={false} width={52} tickFormatter={fmt} domain={["auto", "auto"]} />
-            <Tooltip contentStyle={{ background: "var(--color-surface-3)", border: "1px solid var(--color-line-strong)", borderRadius: 6, fontSize: 12 }} labelFormatter={(t) => new Date(Number(t) * 1000).toLocaleString("pt-BR")} formatter={(x, n) => [hidden ? "•••" : fmtMoney(Number(x ?? 0), f.ccy), n === "value" ? "Patrimônio" : "Resultado"]} />
-            <Area type="linear" dataKey="value" stroke={C.accent} fill="url(#pv)" strokeWidth={2} isAnimationActive={false} />
-          </AreaChart>
-        </ResponsiveContainer>
-      </div>
+      <PanelHead title="Evolução patrimonial" />
+      {f.hidden ? <p className="px-4 py-10 text-center text-muted">Gráfico oculto pelo modo de privacidade.</p>
+        : history && from != null ? (
+          <div className="h-[280px] px-1 py-3">
+            <SnapshotChart history={history} from={from} to={Math.max(from + 60e3, to)}
+              compact={(value) => fmtMoney(value, f.ccy, { compact: true }).replace(/^(R\$|US\$)\s*/, "")}
+              format={(value) => fmtMoney(value, f.ccy)} />
+          </div>
+        ) : <p className="px-4 py-10 text-center text-muted">O gráfico aparece após o primeiro registro de patrimônio.</p>}
+      {history && <div className="px-4 pb-3"><HistoryGaps gaps={history.gaps} /></div>}
       <PeriodTable v={v} />
     </Panel>
   );

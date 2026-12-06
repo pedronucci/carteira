@@ -3,13 +3,12 @@
  * Navegação do Terminal 5.0: barra lateral recolhível no computador, barra inferior com 5 acessos
  * no celular (Início, Estratégia BTC, Portfólio, Mercado, Mais) e cabeçalho com o estado das integrações.
  */
-import { NexusTerrain } from "./nexus-art";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
-  Activity, ArrowLeftRight, Bell, Bitcoin, ChartCandlestick, ChartLine, Ellipsis, Eye, EyeOff, Gauge, Newspaper, LayoutDashboard,
+  Activity, ArrowLeftRight, Bell, Bitcoin, ChartCandlestick, ChartLine, Ellipsis, Eye, EyeOff, Gauge, Newspaper, LayoutDashboard, Layers3,
   Moon, NotebookPen, PanelLeftClose, PanelLeftOpen, Settings, Sun, Wallet, X,
 } from "lucide-react";
 import { fmtRelative } from "@bst/domain";
@@ -30,7 +29,7 @@ type Icon = ComponentType<{ className?: string; strokeWidth?: number }>;
 export interface Module { href: string; label: string; short?: string; icon: Icon; match?: string[]; strategy?: boolean }
 
 export const MODULES: Module[] = [
-  { href: "/liquidity-pools", label: "LIQUIDITY POOLS", short: "Pools", icon: Wallet },
+  { href: "/liquidity-pools", label: "LIQUIDITY POOLS", short: "Pools", icon: Layers3 },
   {href:"/simulador",label:"Simulador de posições",short:"Simulador",icon:ChartCandlestick},
   { href: "/", label: "Visão Geral", short: "Início", icon: LayoutDashboard },
   { href: "/perpetuos", label: "Posições Perpétuas", short: "Perpétuos", icon: Activity },
@@ -43,9 +42,9 @@ export const MODULES: Module[] = [
   { href: "/diario", label: "Trading Journal", short: "Diário", icon: NotebookPen },
   { href: "/ajustes", label: "Configurações e Integrações", short: "Ajustes", icon: Settings, match: ["/ajustes", "/ajustes"] },
 ];
-const moduleOrder = ["/", "/perpetuos", "/portfolio", "/inteligencia", "/diario", "/mercado-intel", "/estrategia", "/risco", "/trading", "/mercado", "/simulador", "/liquidity-pools", "/ajustes"];
+const moduleOrder = ["/", "/perpetuos", "/portfolio", "/liquidity-pools", "/inteligencia", "/diario", "/mercado-intel", "/risco", "/trading", "/mercado", "/simulador", "/ajustes"];
 MODULES.sort((a,b) => moduleOrder.indexOf(a.href) - moduleOrder.indexOf(b.href));
-const BOTTOM = ["/", "/perpetuos", "/portfolio", "/inteligencia"];
+const BOTTOM = ["/", "/perpetuos", "/portfolio", "/liquidity-pools"];
 
 export function useActive() {
   const path = usePathname();
@@ -55,11 +54,11 @@ export function useActive() {
 /** Marca do terminal. */
 export function Mark({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 100 100" className={cn("size-10 shrink-0 nexus-mark", className)} aria-hidden>
-      <defs><linearGradient id="nexus-mark"><stop stopColor="#efffff"/><stop offset=".45" stopColor="#00e5df"/><stop offset="1" stopColor="#066576"/></linearGradient></defs>
-      <path d="M50 4L96 88H60L50 69 40 88H4Z" fill="url(#nexus-mark)"/>
-      <path d="M50 25L30 66H44L50 54 57 66H70Z" fill="#06171e"/><path d="M50 4V25L30 66 4 88Z" fill="#c9ffff" opacity=".4"/>
-    </svg>
+    <span className={cn("aurora-mark", className)} aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round">
+        <path d="m3 18 7-12 3 5 2-3 6 10h-4l-4-6-4 6zM5 21h14" />
+      </svg>
+    </span>
   );
 }
 
@@ -116,17 +115,46 @@ function BtcTicker() {
   );
 }
 
-const TICK_COINS = ["ETH", "HYPE", "SOL"] as const;
-/** Faixa de cotações (ETH, HYPE, SOL) que corre pela barra do topo; atualiza a cada minuto e pausa ao passar o mouse. */
-function CoinMarquee({ className }: { className?: string }) {
-  const f = useFmt();
+function useMarketQuotes() {
   const [, bump] = useState(0);
   useEffect(() => {
     const un = subscribePortfolioPrices(() => bump((n) => n + 1));
     const id = setInterval(() => { if (document.visibilityState === "visible") void refreshPortfolioPrices(); }, 60e3);
     return () => { un(); clearInterval(id); };
   }, []);
-  const book = priceBook();
+  return priceBook();
+}
+
+export function MarketQuotes() {
+  useDataVersion();
+  const book = useMarketQuotes();
+  const f = useFmt();
+  const btc = prices().spot?.btcUsd;
+  const prev = prices().usd.at(-2)?.c;
+  return (
+    <ul className="aurora-quotes" aria-label="Cotações de mercado">
+      {["BTC", "ETH", "SOL", "HYPE"].map((coin) => {
+        const quote = book[coin];
+        const px = coin === "BTC" ? btc ?? quote?.usd : quote?.usd;
+        const change = quote?.change24h ?? (coin === "BTC" && btc && prev ? btc / prev - 1 : null);
+        return (
+          <li key={coin}>
+            <CoinLogo symbol={coin} size={18} />
+            <strong>{coin}</strong>
+            <span className="num">{f.px(px)}</span>
+            {change != null && <span className={cn("num", toneCls(toneOf(change)))}>{f.pct(change)}</span>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+const TICK_COINS = ["ETH", "HYPE", "SOL"] as const;
+/** Faixa de cotações (ETH, HYPE, SOL) que corre pela barra do topo; atualiza a cada minuto e pausa ao passar o mouse. */
+function CoinMarquee({ className }: { className?: string }) {
+  const f = useFmt();
+  const book = useMarketQuotes();
   const items = TICK_COINS.map((c) => ({ c, px: book[c]?.usd ?? null, chg: book[c]?.change24h ?? null }));
   const row = (dup: boolean) => (
     <div className="flex shrink-0 items-center gap-6 pr-6" aria-hidden={dup || undefined}>
@@ -156,14 +184,16 @@ function AlertBell() {
   );
 }
 
-function TopBar() {
+function TopBar({ home }: { home: boolean }) {
   const { hidden, toggleHidden, ccy, setCcy, theme, toggleTheme } = useAppState();
   return (
-    <header className="pt-safe sticky top-0 z-30 border-b border-line bg-bg/80 backdrop-blur-xl">
-      <div className="flex h-12 items-center gap-3 px-4 lg:px-5">
-        <Link href="/" className="flex shrink-0 items-center gap-2 lg:hidden" aria-label="Dashboard"><Mark className="size-6" />
-          <span className="text-[12px] font-semibold tracking-[0.08em] whitespace-nowrap">BST <span className="text-accent">5.1</span></span></Link>
-        <div className="hidden min-w-0 flex-1 items-center gap-4 lg:flex"><BtcTicker /><span className="h-4 w-px bg-line-strong" aria-hidden /><CoinMarquee /><span className="hidden h-4 w-px bg-line-strong 2xl:block" aria-hidden /><div className="hidden 2xl:block"><IntegrationChips /></div></div>
+    <header className="aurora-topbar pt-safe sticky top-0 z-30 border-b border-line bg-bg/90 backdrop-blur-xl">
+      <div className="aurora-topbar-inner">
+        <Link href="/" className="aurora-wordmark" aria-label="Aurora · Visão Geral">
+          <Mark className="lg:hidden" />
+          <strong>AURORA</strong><span className="hidden sm:inline">Bitcoin Strategy Terminal</span>
+        </Link>
+        {!home && <div className="hidden min-w-0 flex-1 items-center gap-4 lg:flex"><BtcTicker /><span className="h-4 w-px bg-line-strong" aria-hidden /><CoinMarquee /><div className="hidden 2xl:block"><IntegrationChips /></div></div>}
         <div className="ml-auto flex items-center gap-1.5">
           <Segmented size="sm" label="Moeda" value={ccy} onChange={setCcy} options={[{ value: "BRL", label: "BRL" }, { value: "USD", label: "USD" }]} />
           <button onClick={toggleHidden} aria-label={hidden ? "Mostrar valores" : "Ocultar valores (modo privacidade)"} aria-pressed={hidden}
@@ -178,36 +208,35 @@ function TopBar() {
           <Link href="/ajustes" aria-label="Configurações" className="hidden size-9 place-items-center rounded-md text-muted lg:grid [@media(hover:hover)]:hover:bg-surface-2 [@media(hover:hover)]:hover:text-ink"><Settings className="size-[18px]" /></Link>
         </div>
       </div>
-      <div className="flex items-center gap-3 border-t border-line px-4 py-1.5 lg:hidden"><BtcTicker /><span className="h-3 w-px bg-line-strong" aria-hidden /><CoinMarquee /></div>
+      {!home && <div className="flex items-center gap-3 border-t border-line px-4 py-1.5 lg:hidden"><BtcTicker /><span className="h-3 w-px bg-line-strong" aria-hidden /><CoinMarquee /></div>}
     </header>
   );
 }
 
 function Sidebar() {
   const active = useActive();
-  const [open, setOpen] = useState(() => { try { return localStorage.getItem("bst.nav.open") !== "0"; } catch { return true; } });
-  const toggle = () => setOpen((o) => { try { localStorage.setItem("bst.nav.open", o ? "0" : "1"); } catch { /* */ } return !o; });
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem("bst.nav.aurora.open") === "1"; } catch { return false; } });
+  const toggle = () => setOpen((o) => { try { localStorage.setItem("bst.nav.aurora.open", o ? "0" : "1"); } catch { /* */ } return !o; });
   return (
-    <aside className={cn("nexus-sidebar sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-line bg-sidebar/85 backdrop-blur-xl transition-[width] duration-200 lg:flex", open ? "w-[242px]" : "w-[60px]")}>
-      <div className="flex h-[112px] items-center gap-3 border-b border-line px-[14px]">
-        <Mark className="size-12" />
-        {open && <span className="min-w-0 leading-tight"><span className="block truncate text-[12px] font-semibold tracking-[0.06em]">BITCOIN<br />STRATEGY</span><span className="block text-[11px] tracking-[0.06em] text-muted"><span className="text-accent">TERMINAL</span></span></span>}
-      </div>
-      <nav className="relative z-10 flex-1 space-y-1.5 overflow-y-auto p-2" aria-label="Módulos">
+    <aside className={cn("aurora-sidebar sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-line bg-sidebar/85 backdrop-blur-xl transition-[width] duration-200 lg:flex", open ? "w-[224px]" : "w-16")}>
+      <Link href="/" aria-label="Aurora · Visão Geral" className="flex h-[58px] shrink-0 items-center gap-3 border-b border-line px-[13px]">
+        <Mark />
+        {open && <span className="text-sm font-semibold tracking-[.12em]">AURORA</span>}
+      </Link>
+      <nav className="relative z-10 flex-1 space-y-1 overflow-y-auto p-2.5" aria-label="Módulos" id="aurora-modules">
         {MODULES.map((m) => {
           const on = active(m);
           return (
-            <Link key={m.href} href={m.href} title={open ? undefined : m.label} aria-current={on ? "page" : undefined}
-              className={cn("group relative flex h-11 items-center gap-3 rounded-xl border px-2.5 text-[13px] font-medium transition-colors duration-150",
-                on ? "border-accent/70 bg-accent-soft text-ink shadow-[inset_0_0_20px_#00e5df20,0_0_14px_#00e5df18]" : "border-transparent text-ink-2 [@media(hover:hover)]:hover:bg-surface-2/70 [@media(hover:hover)]:hover:text-ink")}>
+            <Link key={m.href} href={m.href} title={m.label} aria-label={m.label} aria-current={on ? "page" : undefined}
+              className={cn("group relative flex h-10 items-center gap-3 rounded-lg border px-[11px] text-[13px] font-medium transition-colors duration-150",
+                on ? "border-accent/40 bg-accent-soft text-accent" : "border-transparent text-ink-2 [@media(hover:hover)]:hover:bg-surface-2/70 [@media(hover:hover)]:hover:text-ink")}>
               <m.icon className={cn("size-[18px] shrink-0", !on && m.strategy && "text-gold/80")} strokeWidth={1.75} />
               {open && <span className="truncate">{m.label}</span>}
             </Link>
           );
         })}
       </nav>
-      <NexusTerrain />
-      <button onClick={toggle} className="flex h-10 items-center gap-3 border-t border-line px-[19px] text-[12px] text-muted [@media(hover:hover)]:hover:text-ink" aria-label={open ? "Recolher menu" : "Expandir menu"}>
+      <button onClick={toggle} aria-expanded={open} aria-controls="aurora-modules" className="flex h-11 shrink-0 items-center gap-3 border-t border-line px-[19px] text-[12px] text-muted [@media(hover:hover)]:hover:text-ink" aria-label={open ? "Recolher menu" : "Expandir menu"}>
         {open ? <PanelLeftClose className="size-[18px]" /> : <PanelLeftOpen className="size-[18px]" />}{open && "Recolher"}
       </button>
     </aside>
@@ -248,7 +277,7 @@ function BottomNav() {
   const cls = (on: boolean) => cn("flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl text-[10.5px] font-semibold transition-colors", on ? "bg-accent-soft text-accent ring-1 ring-accent/45" : "text-ink-2");
   return (
     <>
-      <nav className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+8px)] z-40 flex gap-0.5 rounded-3xl border border-line-strong bg-bg/85 p-1.5 shadow-[0_20px_40px_-14px_var(--shadow-pop)] backdrop-blur-2xl lg:hidden" aria-label="Principal">
+      <nav className="aurora-bottom fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+8px)] z-40 flex gap-0.5 rounded-3xl border border-line-strong bg-bg/85 p-1.5 shadow-[0_20px_40px_-14px_var(--shadow-pop)] backdrop-blur-2xl lg:hidden" aria-label="Principal">
         {items.map((m) => (
           <Link key={m.href} href={m.href} aria-current={active(m) ? "page" : undefined} className={cls(active(m))}>
             <m.icon className="size-[22px]" strokeWidth={active(m) ? 2.1 : 1.75} />{m.short ?? m.label}
@@ -264,10 +293,10 @@ function BottomNav() {
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   return (
-    <div className={cn("flex min-h-dvh", path === "/" && "nexus-home")}>
+    <div className="aurora-app flex min-h-dvh">
       <Sidebar />
       <div className="min-w-0 flex-1">
-        <TopBar />
+        <TopBar home={path === "/"} />
         <main className="mx-auto max-w-[1760px] px-4 pb-[calc(env(safe-area-inset-bottom)+104px)] lg:px-6 lg:pb-12">{children}</main>
       </div>
       <BottomNav />

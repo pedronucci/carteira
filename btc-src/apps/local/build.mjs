@@ -37,14 +37,14 @@ const html = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#090e16">
+<meta name="theme-color" content="#080b18">
 <script>try{var p=JSON.parse(localStorage.getItem("bst.prefs.v1")||"{}"),t=p.theme==="light"?"light":"dark";document.documentElement.dataset.theme=t;if(t==="light")document.querySelector('meta[name="theme-color"]').setAttribute("content","#f3f6fa")}catch(e){}</script>
 <meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="BTC Terminal">
-<meta name="description" content="Bitcoin Strategy Terminal — acompanhamento da estratégia USDC ↔ BTC. Dados salvos só no aparelho.">
+<meta name="description" content="Bitcoin Strategy Terminal — acompanhamento de patrimônio e posições perpétuas. Dados salvos só no aparelho.">
 <meta name="robots" content="noindex">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-180.png">

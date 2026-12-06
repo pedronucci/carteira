@@ -3,13 +3,12 @@
  * Visão Geral 5.1: perpétuos e evolução patrimonial em primeiro plano.
  * Somente leitura. Cada número vem de uma fonte real; o que falta aparece como "Não disponível".
  */
-import { useMemo, type ComponentType, type ReactNode } from "react";
+import { useMemo } from "react";
 import Link from "next/link";
-import { Activity, Bitcoin, Layers3, TrendingUp, Radio, Newspaper, Percent, Wallet } from "lucide-react";
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { assetChanges, btcReturn, evolution, fmtMoney, type EvoCcy, type EvoPeriod } from "@bst/domain";
+import { Activity, Layers3, Radio, Newspaper } from "lucide-react";
+import { assetChanges, btcReturn, evolution, fmtMoney, periodMs, type EvoCcy, type EvoPeriod } from "@bst/domain";
 import { usePerps, usePortfolio } from "@/lib/api";
-import { useAppState, useFmt } from "@/lib/state";
+import { fxNow, useFmt } from "@/lib/state";
 import { portfolio } from "@/lib/portfolio/db";
 import { prices } from "@/lib/local/prices";
 import { riskLevel } from "@/lib/perps/positions";
@@ -21,7 +20,10 @@ import { useAttrData } from "@/lib/journal/use";
 import { attribute, journalHref } from "@/lib/attribution/engine";
 import { CoinLogo } from "@/components/coin-logo";
 import { DirBadge } from "@/app/perps/page";
-import { C } from "@/components/charts";
+import { HistoryGaps } from "@/components/history-gaps";
+import { SnapshotChart } from "@/components/snapshot-chart";
+import { chartHistory } from "@/lib/portfolio/chart-history";
+import { AuroraRibbon } from "./aurora-ribbon";
 import { navigate } from "@/lib/router";
 import { Notice, Panel, PanelHead, Pill, Segmented, cn, toneCls, toneOf } from "@/components/ui";
 
@@ -34,115 +36,78 @@ const hm = (t: number) => new Date(t).toLocaleTimeString("pt-BR", { hour: "2-dig
 /** Dados compartilhados pelos blocos da Visão Geral. */
 export function useHub(period: EvoPeriod, ccy: EvoCcy) {
   const pq = usePortfolio();
-  const perps = usePerps().data ?? null;
   const pv = pq.data ?? null;
   const spot = prices().spot;
-  const now = Date.now();
   return useMemo(() => {
+    const now = Date.now();
     const snaps = pv?.snapshots ?? [];
     const fb = { usdBrl: spot?.usdBrl ?? null, btcUsd: spot?.btcUsd ?? null };
     const evo = pv ? evolution(snaps, pv.flows, period, ccy, now, fb) : null;
-    const evoUsd = pv ? evolution(snaps, pv.flows, period, "USD", now, fb) : null;
-    const evoBtc = pv ? evolution(snaps, pv.flows, period, "BTC", now, fb) : null;
-    return { pv, perps, snaps, evo, evoUsd, evoBtc, fb };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pv, perps, period, ccy, spot?.btcUsd, spot?.usdBrl]);
+    return { pv, snaps, evo, now };
+  }, [pv, period, ccy, spot?.btcUsd, spot?.usdBrl]);
 }
 export type Hub = ReturnType<typeof useHub>;
 
-function Spark({ values, tone = "accent", h = 34 }: { values: (number | null)[]; tone?: "accent" | "gold" | "gain" | "loss"; h?: number }) {
-  const v = values.filter((x): x is number => x != null && Number.isFinite(x));
-  if (v.length < 2) return null;
-  const lo = Math.min(...v), hi = Math.max(...v), span = hi - lo || 1;
-  const pts = v.map((x, i) => `${(i / (v.length - 1)) * 100},${h - 3 - ((x - lo) / span) * (h - 6)}`).join(" ");
-  const col = tone === "gold" ? "var(--color-gold)" : tone === "gain" ? "var(--color-gain)" : tone === "loss" ? "var(--color-loss)" : "var(--color-accent)";
-  return <svg viewBox={`0 0 100 ${h}`} preserveAspectRatio="none" className="h-[34px] w-full" aria-hidden><polyline points={pts} fill="none" stroke={col} strokeWidth="1.8" vectorEffect="non-scaling-stroke" strokeLinejoin="round" /></svg>;
-}
+const fmtCcy = (v: number, c: EvoCcy, compact = false) => c === "BTC"
+  ? `${v.toLocaleString("pt-BR", { minimumFractionDigits: compact ? 2 : 4, maximumFractionDigits: compact ? 4 : 8 })}${compact ? "" : " BTC"}`
+  : fmtMoney(v, c, { compact });
 
-function KpiCard({ icon: Icon, label, value, sub, tone, gold, spark, sparkTone, className }: { icon: ComponentType<{ className?: string; strokeWidth?: number }>; label: string; value: ReactNode; sub?: ReactNode; tone?: "gain" | "loss" | null; gold?: boolean; spark?: (number | null)[]; sparkTone?: "accent" | "gold" | "gain" | "loss"; className?: string }) {
-  return (
-    <Panel glow={gold} tech={!gold} className={cn("nexus-kpi flex min-w-0 flex-col gap-2 p-4", className)}>
-      <div className="flex items-center gap-2.5">
-        <span className={cn("grid size-9 shrink-0 place-items-center rounded-xl border", gold ? "border-gold/40 bg-gold-soft text-gold" : "border-accent/30 bg-accent-soft text-accent")}><Icon className="size-[18px]" strokeWidth={1.75} /></span>
-        <p className="truncate text-[12.5px] text-ink-2">{label}</p>
-      </div>
-      <div className="nexus-kpi-value [container-type:inline-size]"><p className={cn("num whitespace-nowrap text-[clamp(18px,10cqi,28px)] leading-tight font-semibold tracking-[-0.03em]", toneCls(tone))}>{value}</p></div>
-      {sub && <p className="num min-h-4 text-[11.5px] leading-snug text-muted">{sub}</p>}
-      {spark && <Spark values={spark} tone={sparkTone ?? (gold ? "gold" : "accent")} />}
-    </Panel>
-  );
-}
-
-/** Quatro indicadores de topo. */
-export function HubKpis({ h, period, ccy }: { h: Hub; period: EvoPeriod; ccy: EvoCcy }) {
+export function EvolutionPanel({ h, period, setPeriod, ccy, setCcy, className }: {
+  h: Hub; period: EvoPeriod; setPeriod: (p: EvoPeriod) => void; ccy: EvoCcy; setCcy: (c: EvoCcy) => void; className?: string;
+}) {
   const f = useFmt();
-  const { pv, perps, evo, evoUsd, evoBtc, snaps } = h;
-  if (!pv) return null;
-  const pp = perps?.connected ? perps.positions : [];
-  const upnl = perps?.connected ? perps.summary.upnl : null;
-  const roi = roiOnMargin(pp);
-  const label = PERIODS.find((p) => p.value === period)!.label;
-  const perpSpark = snaps.filter((s) => s.perps).slice(-60).map((s) => s.perps!.upnl);
-  const reliable = evo && !evo.incomplete;
-  return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <KpiCard className="col-span-1" icon={Layers3} label="Patrimônio consolidado" value={f.money(pv.c.totalUsd)}
-        sub={evoUsd?.rawChangeUsd != null ? <>variação {label}: <span className={toneCls(toneOf(evoUsd.rawChangeUsd))}>{f.money(evoUsd.rawChangeUsd, { signed: true })}</span>{evoUsd.flowsUsd ? <> · fluxos {f.money(evoUsd.flowsUsd, { signed: true })}</> : null}</> : `${pv.accounts.length} conta${pv.accounts.length === 1 ? "" : "s"} · histórico em formação`}
-        spark={evoUsd?.points.map((p) => p.usd)} />
-      <KpiCard icon={Activity} label="P&L dos perpétuos" tone={toneOf(upnl)} value={upnl != null ? f.money(upnl, { signed: true }) : NA}
-        sub={perps?.connected ? `${perps.summary.count} posiç${perps.summary.count === 1 ? "ão" : "ões"} · ROI ${roi != null ? f.pct(roi) : "n/d"} s/ margem` : "Hyperliquid não conectada"} spark={perpSpark} sparkTone={toneOf(upnl) === "loss" ? "loss" : "gain"} />
-      <KpiCard gold icon={Bitcoin} label="Equivalente em BTC" value={pv.c.btcEquivalent != null ? `${f.btc(pv.c.btcEquivalent, 4)} BTC` : NA}
-        sub={evoBtc?.rawChangeUsd != null && evoBtc.points.length >= 2 && evoBtc.points[0]!.value ? <>{label}: <span className={toneCls(toneOf(evoBtc.points.at(-1)!.value! - evoBtc.points[0]!.value))}>{f.pct(evoBtc.points.at(-1)!.value! / evoBtc.points[0]!.value - 1)}</span></> : "histórico em formação"}
-        spark={evoBtc?.points.map((p) => p.value)} />
-      <KpiCard className="col-span-1" icon={Percent} label="Retorno ajustado" tone={reliable ? toneOf(evo!.twr) : null} value={evo?.twr != null ? f.pct(evo.twr) : NA}
-        sub={evo?.twr != null ? <>{label} · sem aportes/retiradas{evo.incomplete && evo.availableFrom ? <> · <span className="text-warn">desde {dmy(evo.availableFrom)}</span></> : null}{evo.resultUsd != null ? <> · {f.money(evo.resultUsd, { signed: true })}</> : null}</> : "aguardando histórico"} />
-    </div>
-  );
-}
-
-const fmtCcy = (v: number, c: EvoCcy, hidden: boolean, compact = false) => (hidden ? "•••" : c === "BTC" ? `${v.toLocaleString("pt-BR", { minimumFractionDigits: compact ? 3 : 6, maximumFractionDigits: compact ? 3 : 6 })} BTC` : fmtMoney(v, c, { compact }));
-
-/** Evolução do patrimônio consolidado com filtros de período e moeda. */
-export function EvolutionPanel({ h, period, setPeriod, ccy, setCcy, className }: { h: Hub; period: EvoPeriod; setPeriod: (p: EvoPeriod) => void; ccy: EvoCcy; setCcy: (c: EvoCcy) => void; className?: string }) {
-  const { hidden } = useAppState();
-  const { evo, snaps } = h;
-  const pts = evo?.points.filter((p) => p.value != null) ?? [];
-  const up = pts.length >= 2 ? pts.at(-1)!.value! >= pts[0]!.value! : true;
-  const col = up ? "var(--color-gain)" : "var(--color-loss)";
+  const { evo, snaps, pv, now } = h;
+  const first = evo?.points[0]?.t;
+  const span = periodMs(period);
+  const from = span == null ? first ?? now : now - span;
+  const history = useMemo(() => chartHistory(evo?.points ?? [], from, now), [evo, from, now]);
+  const total = pv?.accounts.length ? pv.c.totalUsd : null;
+  const current = ccy === "USD" ? f.usd(total)
+    : ccy === "BRL" ? f.brl(total, fxNow()) ?? "—"
+      : pv?.c.btcEquivalent == null ? "—" : `${f.btc(pv.c.btcEquivalent, 6)} BTC`;
   const hodl = evo ? btcReturn(snaps, evo.fromT, evo.toT) : null;
+  const change = evo?.rawChangeUsd;
+  const recordedFlows = evo && evo.count >= 2 ? f.usd(evo.flowsUsd, { signed: true }) : "—";
+  const fxAvailable = ccy !== "BRL" || fxNow() != null;
+  const statPct = (value: number | null | undefined) => f.hidden ? "•••" : f.pct(value);
   return (
-    <Panel tech className={cn("min-w-0 overflow-hidden", className)}>
-      <PanelHead title={<span className="flex items-center gap-2"><TrendingUp className="size-6 text-accent" />Evolução do Patrimônio</span>} right={<Link href="/portfolio" className="text-[12px] font-medium text-accent">Portfólio ›</Link>} />
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3">
-        <Segmented size="sm" label="Período" value={period} onChange={setPeriod} options={PERIODS} />
-        <Segmented size="sm" label="Moeda" value={ccy} onChange={setCcy} options={[{ value: "USD", label: "USD" }, { value: "BRL", label: "BRL" }, { value: "BTC", label: "BTC" }]} />
-      </div>
-      {pts.length < 2 ? (
-        <p className="px-4 py-10 text-center text-[13px] text-muted">Coletando retratos do patrimônio (um por hora). O gráfico aparece com 2 ou mais pontos{ccy !== "USD" ? " e cotação disponível" : ""}.</p>
-      ) : (
-        <div className="px-1 pt-3">
-          <ResponsiveContainer width="100%" height={230}>
-            <AreaChart data={pts} margin={{ top: 8, right: 14, left: 0, bottom: 0 }}>
-              <defs><linearGradient id="evo5" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={col} stopOpacity={0.22} /><stop offset="100%" stopColor={col} stopOpacity={0} /></linearGradient></defs>
-              <CartesianGrid stroke={C.grid} strokeDasharray="3 4" vertical={false} />
-              <XAxis dataKey="t" type="number" domain={["dataMin", "dataMax"]} scale="time" stroke={C.muted} fontSize={11} tickLine={false} axisLine={false} minTickGap={48} tickFormatter={(t: number) => new Date(t).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" }).replace(".", "")} />
-              <YAxis stroke={C.muted} fontSize={11} tickLine={false} axisLine={false} width={64} domain={["auto", "auto"]} tickFormatter={(v: number) => (hidden ? "•••" : ccy === "BTC" ? v.toFixed(3) : fmtMoney(v, ccy, { compact: true }).replace(/^R\$\s?|^US\$\s?/, ""))} />
-              <Tooltip content={({ active, payload }) => active && payload?.length ? (
-                <div className="rounded-md border border-line-strong bg-surface-3 px-3 py-2 text-[12px] shadow-[0_8px_24px_var(--shadow-pop)]">
-                  <div className="mb-1 text-muted">{new Date(payload[0]!.payload.t).toLocaleString("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</div>
-                  <div className="num font-semibold">{fmtCcy(payload[0]!.payload.value, ccy, hidden)}</div>
-                </div>) : null} />
-              <Area type="monotone" dataKey="value" stroke={col} fill="url(#evo5)" strokeWidth={2} isAnimationActive={false} />
-            </AreaChart>
-          </ResponsiveContainer>
+    <Panel className={cn("aurora-equity", className)}>
+      <AuroraRibbon />
+      <div className="aurora-equity-head">
+        <div>
+          <h2>Evolução do patrimônio</h2>
+          <p className="aurora-equity-value">{current}</p>
+          <p className="aurora-change">
+            {change != null ? <><strong className={toneCls(toneOf(change))}>{f.usd(change, { signed: true })}</strong> variação bruta</> : "Patrimônio consolidado"}
+            {!fxAvailable && " · câmbio BRL indisponível"}
+          </p>
         </div>
-      )}
-      <div className="space-y-1 border-t border-line px-4 py-2.5 text-[11.5px] text-muted">
-        {evo?.incomplete && evo.availableFrom != null && <p className="text-warn">Histórico incompleto: há retratos só desde {dmy(evo.availableFrom)}. O resultado usa apenas o que existe.</p>}
-        {evo?.approx && <p>BRL/BTC de retratos antigos usam a cotação atual (aproximado).</p>}
-        <p className="num">
-          {evo?.rawChangeUsd != null ? <>Variação bruta <span className={toneCls(toneOf(evo.rawChangeUsd))}>{evo.rawChangeUsd >= 0 ? "+" : ""}{fmtMoney(evo.rawChangeUsd, "USD", { compact: true })}</span> · aportes/retiradas {fmtMoney(evo.flowsUsd, "USD", { compact: true })} · resultado <span className={toneCls(toneOf(evo.resultUsd))}>{evo.resultUsd != null ? fmtMoney(evo.resultUsd, "USD", { compact: true }) : "—"}</span>{hodl != null ? <> · só BTC {hodl >= 0 ? "+" : ""}{(hodl * 100).toFixed(1).replace(".", ",")}%</> : null}</> : "Variação, fluxos e resultado aparecem com 2 retratos."}
-        </p>
+        <div className="aurora-chart-controls">
+          <Segmented size="sm" label="Período" value={period} onChange={setPeriod} options={PERIODS} />
+          <Segmented size="sm" label="Moeda do gráfico" value={ccy} onChange={setCcy} options={[{ value: "USD", label: "USD" }, { value: "BRL", label: "BRL" }, { value: "BTC", label: "BTC" }]} />
+        </div>
+      </div>
+      <div className="aurora-plot">
+        {f.hidden ? <p>Gráfico oculto pelo modo de privacidade.</p> : history.count ? (
+          <SnapshotChart history={history} from={from} to={Math.max(now, from + 60e3)} hourly={period === "1"}
+            compact={(v) => fmtCcy(v, ccy, true).replace(/^(R\$|US\$)\s*/, "")} format={(v) => fmtCcy(v, ccy)} />
+        ) : <p>{snaps.length ? "Sem valor registrado no intervalo e moeda selecionados." : "O gráfico aparece após o primeiro registro de patrimônio."}</p>}
+      </div>
+      <dl className="aurora-equity-stats">
+        <div><dt>Equivalente em BTC</dt><dd>{pv?.c.btcEquivalent != null ? `${f.btc(pv.c.btcEquivalent, 4)} BTC` : "—"}</dd></div>
+        <div><dt>Rentabilidade (TWR)</dt><dd className={toneCls(toneOf(evo?.twr))}>{statPct(evo?.twr)}</dd></div>
+        <div><dt>Aportes líquidos</dt><dd>{recordedFlows}</dd></div>
+      </dl>
+      <div className="aurora-equity-foot">
+        {evo && (evo.approx || (evo.incomplete && evo.availableFrom != null) || evo.count >= 2) && (
+          <div>
+            {evo.incomplete && evo.availableFrom != null && <p className="text-warn">Histórico disponível desde {dmy(evo.availableFrom)}.</p>}
+            {evo.approx && <p>A conversão de alguns registros utiliza a cotação atual.</p>}
+            {evo.count >= 2 && <p>Resultado sem aportes <strong className={toneCls(toneOf(evo.resultUsd))}>{f.usd(evo.resultUsd, { signed: true })}</strong>{hodl != null && <> · Só BTC {statPct(hodl)}</>}</p>}
+          </div>
+        )}
+        {snaps.length > 0 && <HistoryGaps gaps={history.gaps} converted={ccy !== "USD"} />}
+        <Link href="/portfolio" className="aurora-portfolio-link">Portfólio ›</Link>
       </div>
     </Panel>
   );
@@ -157,8 +122,7 @@ export function PerpsTable({ className }: { className?: string }) {
   return (
     <Panel tech className={cn("min-w-0 overflow-hidden", className)}>
       <PanelHead title={<span className="flex items-center gap-2"><Activity className="size-6 text-accent" />Posições Perpétuas</span>} right={<Link href="/perpetuos" className="text-[12px] font-medium text-accent">Detalhes ›</Link>}
-        sub={v?.connected ? <>{v.summary.count} aberta{v.summary.count === 1 ? "" : "s"} · bruta {f.money(v.summary.gross, { compact: true })} · atualizado {v.at ? hm(v.at) : "—"}{v.stale ? <span className="ml-1 text-warn">· desatualizado</span> : null}</> : undefined} />
-      {!v?.connected && <div className="nexus-empty-positions"><table className="w-full"><thead><tr>{["Ativo", "Direção", "Qtd.", "Preço Médio", "Mark Price", "P&L", "ROI"].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody><tr><td colSpan={7}>Conecte sua conta Hyperliquid para acompanhar as posições.</td></tr></tbody></table></div>}
+        sub={v?.connected ? <>{v.summary.count} aberta{v.summary.count === 1 ? "" : "s"} · P&L aberto <span className={toneCls(toneOf(v.summary.upnl))}>{f.money(v.summary.upnl, { signed: true })}</span> · ROI {f.pct(roiOnMargin(v.positions))} · bruta {f.money(v.summary.gross, { compact: true })} · atualizado {v.at ? hm(v.at) : "—"}{v.stale ? <span className="ml-1 text-warn">· desatualizado</span> : null}</> : undefined} />
       {!v || !v.connected ? <p className="px-4 py-6 text-[13px] text-muted">Conecte um endereço da Hyperliquid em Ajustes para acompanhar suas posições (somente leitura).</p>
         : v.positions.length === 0 ? <p className="px-4 py-6 text-[13px] text-muted">Nenhuma posição perpétua aberta agora.</p> : (
           <>
@@ -205,7 +169,7 @@ export function PerpsTable({ className }: { className?: string }) {
             <p className="border-t border-line px-4 py-2 text-[11px] text-muted">ROI = P&L aberto ÷ margem usada da posição. Funding mostrado como resultado (positivo = recebido) desde a abertura.</p>
           </>
         )}
-      <details className="nexus-attr-details"><summary>Contribuição por ativo no período</summary><AttrMini /></details>
+      <details className="aurora-attr-details"><summary>Contribuição por ativo no período</summary><AttrMini /></details>
     </Panel>
   );
 }
@@ -253,10 +217,10 @@ export function AllocationPanel({ h, className }: { h: Hub; className?: string }
   const parts = h.pv ? allocation(h.pv.c.assets) : [];
   return (
     <Panel tech className={cn("overflow-hidden", className)}>
-      <PanelHead title={<span className="flex items-center gap-2"><Layers3 className="size-5 text-accent" />Alocação do Portfólio</span>}  />
+      <PanelHead title={<span className="flex items-center gap-2"><Layers3 className="size-5 text-accent" />Alocação do Portfólio</span>} />
       {parts.length === 0 ? <p className="px-4 py-6 text-[13px] text-muted">Sem ativos avaliados ainda.</p> : (
-        <div className="flex items-center gap-4 px-4 py-4">
-          <div className="nexus-donut"><Donut parts={parts} /><span>{f.money(h.pv?.c.totalUsd ?? 0, { compact: true })}</span></div>
+        <div className="flex items-center gap-4 px-4 py-2">
+          <div className="aurora-donut"><Donut parts={parts} /><span>{f.money(h.pv?.c.totalUsd ?? 0, { compact: true })}</span></div>
           <ul className="min-w-0 flex-1 space-y-1.5">
             {parts.map((p) => (
               <li key={p.symbol} className="flex items-center gap-2 text-[12.5px]"><span className="size-2.5 shrink-0 rounded-sm" style={{ background: p.color }} aria-hidden /><span className="min-w-0 flex-1 truncate">{p.symbol}</span><span className="num hidden text-muted 2xl:inline">{f.money(p.value, { compact: true })}</span><span className="num w-11 text-right text-ink-2">{f.pct(p.share, false)}</span></li>
@@ -456,14 +420,14 @@ export function RadarCard({ className }: { className?: string }) {
   const top = mi.news.slice(0, 3);
   const unseen = mi.alerts.length;
   return (
-    <Panel tech className={cn("overflow-hidden", className)}>
+    <Panel tech className={cn("aurora-radar overflow-hidden", className)}>
       <PanelHead title={<span className="flex items-center gap-2"><Radio className="size-5 text-accent" />Radar de Mercado</span>} sub={unseen ? `${unseen} alerta${unseen > 1 ? "s" : ""} ativo${unseen > 1 ? "s" : ""}` : "sem alertas agora"} right={<Link href="/mercado-intel" className="text-[12px] font-medium text-accent">Abrir ›</Link>} />
       {!st.proxyUrl ? <p className="px-4 py-6 text-[13px] text-muted">Proxy de notícias não configurado. <Link href="/mercado-intel" className="text-accent">Configurar</Link></p> : (
-        <div className="space-y-3 px-4 py-4 text-[12.5px]">
+        <div className="space-y-2 px-4 py-2 text-[12.5px]">
           {mi.alerts[0] && <div><p className="lbl">Atenção</p><p className="font-semibold leading-snug">{mi.alerts[0].title}</p></div>}
           <div><p className="lbl">Próximo evento de alta importância</p><p className="font-semibold">{next ? <>{next.kind} <span className="num text-[12px] font-normal text-muted">{new Date(next.start).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span></> : "Dados insuficientes"}</p></div>
           <div><p className="lbl">Manchetes relevantes</p>
-            {top.length === 0 ? <p className="text-muted">Dados insuficientes</p> : <ul className="space-y-1.5">{top.map((n) => <li key={n.id} className="nexus-news-row"><span className="nexus-news-icon"><Newspaper className="size-5" /></span><div><a href={n.url} target="_blank" rel="noopener noreferrer" className="hover:underline">{n.title}</a><span className="block text-[10px] text-muted">{n.source}</span></div><time className="text-[10px] text-muted" dateTime={new Date(n.publishedAt).toISOString()}>{new Date(n.publishedAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}</time></li>)}</ul>}
+            {top.length === 0 ? <p className="text-muted">Dados insuficientes</p> : <ul className="space-y-1.5">{top.map((n) => <li key={n.id} className="aurora-news-row"><span className="aurora-news-icon"><Newspaper className="size-5" /></span><div><a href={n.url} target="_blank" rel="noopener noreferrer" className="hover:underline">{n.title}</a><span className="block text-[10px] text-muted">{n.source}</span></div><time className="text-[10px] text-muted" dateTime={new Date(n.publishedAt).toISOString()}>{new Date(n.publishedAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}</time></li>)}</ul>}
           </div>
         </div>
       )}

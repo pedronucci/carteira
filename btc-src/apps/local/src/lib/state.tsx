@@ -18,7 +18,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeS] = useState<Theme>(() => (load().theme === "light" ? "light" : "dark"));
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f3f6fa" : "#090e16");
+    document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f3f6fa" : "#080b18");
   }, [theme]);
   const value = useMemo(() => ({
     hidden, ccy, theme,
